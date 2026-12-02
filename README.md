@@ -218,6 +218,13 @@ New-Item -ItemType Directory -Force -Path data/raw,data/interim,data/processed
 
 ### 8.2. Preparação e obtenção dos dados
 
+As duas bases tratadas utilizadas no projeto já estão versionadas e são incluídas automaticamente ao clonar o repositório:
+
+- [Base analítica principal](data/interim/pns_base_eda.parquet): 88.456 linhas × 11 colunas.
+- [Base com informações de duração](data/interim/pns_base_eda_com_tempo.parquet): 88.456 linhas × 15 colunas, utilizada na análise de fronteira dos 150 minutos.
+
+Para reproduzir os experimentos, utilize diretamente esses arquivos, sem refazer a extração. Caso deseje reconstruir a base desde os microdados públicos, siga os passos abaixo.
+
 A fonte é a **Pesquisa Nacional de Saúde (PNS 2019), IBGE**. A documentação dos microdados está em <https://ftp.ibge.gov.br/PNS/2019/Microdados/Documentacao/>. O notebook de extração utiliza o arquivo público de largura fixa, descompactado e nomeado `PNS_2019.txt`.
 
 1. Coloque o TXT original em `data/raw/PNS_2019.txt`.
@@ -227,7 +234,7 @@ A fonte é a **Pesquisa Nacional de Saúde (PNS 2019), IBGE**. A documentação 
 
 A base analítica usada no treinamento é `data/interim/pns_base_eda.parquet`, com 88.456 linhas e 11 colunas (10 preditores e o alvo), incluindo 63.391 observações da classe 0 e 25.065 da classe 1.
 
-**Disponibilidade:** os arquivos de dados em `data/` são atualmente ignorados pelo `.gitignore`; portanto, o clone não contém automaticamente a base analítica. A base exata usada na execução deve ser disponibilizada junto ao repositório para permitir sua conferência. A reconstrução a partir dos microdados e dos notebooks é a alternativa de preparação, mas a identidade integral da base depende da conferência de seu hash e da ordem das linhas.
+**Verificação de integridade:** o SHA-256 da base principal publicada foi conferido e coincide exatamente com a assinatura `base` do manifesto original da grade adicional (`grade110/manifesto.json` no ZIP de evidências): `cab35783a12ab618ec03a8c3aeeac460592fc6f71225dc269c38af9085edbff9`. As duas bases tratadas foram versionadas explicitamente; os demais dados locais continuam excluídos pelo `.gitignore`.
 
 ### 8.3. Execução dos experimentos
 
@@ -244,10 +251,9 @@ Execute os comandos a partir da raiz, após preparar a base. Estes comandos são
 
 Os scripts contemplam as comparações de escalonadores, representação geográfica, voto por distância, limpeza por Tomek, balanceamento e treino exclusivamente sintético. Outros diagnósticos estão nos scripts nomeados por técnica na raiz (PCA, Kernel PCA, ablação, limiares e outros classificadores).
 
-Para a análise de fronteira dos 150 minutos, é necessário também o arquivo `data/interim/pns_base_eda_com_tempo.parquet`. Com os intermediários de extração disponíveis:
+Para a análise de fronteira dos 150 minutos, utilize o arquivo `data/interim/pns_base_eda_com_tempo.parquet` já publicado:
 
 ```powershell
-.\.venv\Scripts\python.exe exportar_base_tempo_pedro_v2.py
 .\.venv\Scripts\python.exe analisar_fronteira_135_165_pedro.py
 ```
 
@@ -263,14 +269,27 @@ A documentação da auditoria e os rankings das 150 configurações estão em [d
 - [Ranking por F1](docs/pns_grade_150/ranking_f1.csv)
 - [Gráfico AUC × F1](docs/pns_grade_150/auc_f1_grade.png)
 
-Com o arquivo original `PNS_2019_evidencias_150.zip` na raiz, execute:
+O [pacote original de evidências](PNS_2019_evidencias_150.zip) está publicado na raiz e contém as 150 configurações, 1.500 resultados por fold, frequências de votos, os resultados históricos de origem, o código da grade adicional e seu manifesto. Para reproduzir a auditoria:
 
 ```powershell
 .\.venv\Scripts\python.exe docs/pns_grade_150/auditar_grade.py PNS_2019_evidencias_150.zip --json auditoria.json
 .\.venv\Scripts\python.exe docs/pns_grade_150/gerar_resultados.py auditoria.json PNS_2019_evidencias_150.zip resultados
 ```
 
-Esses comandos reproduzem a auditoria e os rankings/gráficos a partir das evidências, não um novo treinamento integral. Para a reexecução exata da grade consolidada, são necessários também o pacote de evidências, os scripts originais da rodada adicional e os respectivos manifestos; a documentação de auditoria descreve sua conferência e os limites de verificação.
+Esses comandos reproduzem a auditoria e os rankings/gráficos a partir das evidências, sem repetir o treinamento. A auditoria foi executada com sucesso sobre o pacote original.
+
+**Reexecução opcional das 110 receitas adicionais:** o ZIP inclui o script original e a cópia exata do pré-processador. Em diretórios novos, execute os comandos a partir da raiz. A cópia do manifesto congela as receitas e permite que o runner confira as assinaturas. A cópia do pré-processador preserva inclusive as terminações de linha do arquivo original.
+
+```powershell
+Expand-Archive -Path PNS_2019_evidencias_150.zip -DestinationPath evidencias_150
+New-Item -ItemType Directory -Force -Path repro_grade110/src,repro_grade110/data/interim,repro_grade110/resultados
+Copy-Item data/interim/pns_base_eda.parquet repro_grade110/data/interim/
+Copy-Item evidencias_150/codigo/src/preprocessamento.py repro_grade110/src/
+Copy-Item evidencias_150/grade110/manifesto.json repro_grade110/resultados/
+.\.venv\Scripts\python.exe evidencias_150/codigo/grade_pns.py repro_grade110 repro_grade110/resultados
+```
+
+Os resultados históricos estão no diretório `historico/` do ZIP, e os scripts correspondentes estão no repositório. A reexecução completa demanda tempo de processamento; a disponibilização e conferência dos artefatos não implicam que os treinamentos tenham sido repetidos nesta etapa.
 
 ## 9. Protocolo experimental e resultados finais
 
@@ -297,7 +316,7 @@ Os resultados descrevem a amostra tratada da PNS 2019, sem ponderação amostral
 
 A validação é interna e exploratória. O teste reservado permaneceu intacto. Os ganhos são modestos e a possível sobreposição de perfis é uma hipótese, não uma demonstração de um limite universal de desempenho.
 
-A auditoria documentou 150 receitas distintas e 1.500 pares de configuração/fold, conferindo métricas, matrizes e assinaturas disponíveis. As limitações relacionadas à identidade das partições e à assinatura da base estão descritas no [README da auditoria](docs/pns_grade_150/README.md).
+A auditoria documentou 150 receitas distintas e 1.500 pares de configuração/fold, conferindo métricas, matrizes e assinaturas disponíveis. A auditoria original registrou limitações relativas à identidade das partições e à assinatura da base, descritas no [README da auditoria](docs/pns_grade_150/README.md). Posteriormente, a assinatura SHA-256 da base principal foi conferida com o manifesto e coincidiu exatamente. A identidade individual das partições históricas não foi verificada por índices separados.
 
 ## 11. Status do projeto
 
@@ -308,7 +327,8 @@ A auditoria documentou 150 receitas distintas e 1.500 pares de configuração/fo
 | Pré-processamento e experimentos com kNN | Concluída |
 | Grade consolidada (150 configurações / 1.500 avaliações) | Concluída e documentada |
 | Comparação, análise dos resultados e relatório | Concluída |
-| Publicação da base exata e disponibilização integral dos artefatos necessários à reexecução | Verificação necessária |
+| Publicação das bases analíticas e conferência da assinatura da base principal | Concluída |
+| Publicação do pacote de evidências, código da grade e manifesto | Concluída |
 
 ---
 
@@ -317,4 +337,3 @@ A auditoria documentou 150 receitas distintas e 1.500 pares de configuração/fo
 **Fonte dos dados:** Instituto Brasileiro de Geografia e Estatística (IBGE), Pesquisa Nacional de Saúde (PNS), 2019.
 
 **Contexto acadêmico:** Centro de Informática (CIn) — Universidade Federal de Pernambuco (UFPE), disciplina CIN0208 — Ciência de Dados, 2026.2.
-
